@@ -47,8 +47,10 @@
 
 // ----------------------------- CONFIG -----------------------------
 var CONFIG = {
-  // OPTION B only: paste the spreadsheet ID from its URL. Leave ''
-  // when the script is bound to the sheet (Extensions > Apps Script).
+  // OPTION B only: paste the spreadsheet ID OR the full Sheets URL.
+  // (A full URL is fine — the script extracts the ID, and if SHEET_NAME
+  // is blank it will also use the URL's gid to pick that exact tab.)
+  // Leave '' when bound to the sheet (Extensions > Apps Script).
   SPREADSHEET_ID: '',
 
   // '' = active/first tab. Or a specific tab name, e.g. '0529'.
@@ -181,20 +183,62 @@ function run_(previewOnly) {
 
 /** Resolves the target sheet whether bound or standalone. */
 function getSheet_() {
-  var ss = CONFIG.SPREADSHEET_ID
-    ? SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID)
-    : SpreadsheetApp.getActive();
+  var raw = String(CONFIG.SPREADSHEET_ID || '').trim();
+  var ss;
 
+  if (raw) {
+    ss = SpreadsheetApp.openById(extractId_(raw));
+  } else {
+    ss = SpreadsheetApp.getActive();
+  }
   if (!ss) {
     throw new Error('No spreadsheet available. If you are running from ' +
-      'script.google.com, set CONFIG.SPREADSHEET_ID to your sheet ID.');
+      'script.google.com, set CONFIG.SPREADSHEET_ID to your sheet ID or URL.');
   }
 
-  var sheet = CONFIG.SHEET_NAME ? ss.getSheetByName(CONFIG.SHEET_NAME) : ss.getActiveSheet();
-  if (!sheet) {
-    throw new Error('Tab "' + CONFIG.SHEET_NAME + '" not found in the spreadsheet.');
+  // 1) Explicit tab name wins.
+  if (CONFIG.SHEET_NAME) {
+    var named = ss.getSheetByName(CONFIG.SHEET_NAME);
+    if (!named) {
+      throw new Error('Tab "' + CONFIG.SHEET_NAME + '" not found. Tabs available: ' + listTabs_(ss));
+    }
+    return named;
   }
-  return sheet;
+
+  // 2) No tab name: if the pasted URL had a gid, use that exact tab.
+  var gid = extractGid_(raw);
+  if (gid !== null) {
+    var sheets = ss.getSheets();
+    for (var i = 0; i < sheets.length; i++) {
+      if (sheets[i].getSheetId() === gid) return sheets[i];
+    }
+  }
+
+  // 3) Fall back to the active/first tab.
+  return ss.getActiveSheet() || ss.getSheets()[0];
+}
+
+
+/** Accepts a raw ID, a full Sheets URL, or "ID/edit?gid=..." and returns the ID. */
+function extractId_(s) {
+  var byPath = String(s).match(/\/d\/([a-zA-Z0-9_-]+)/);   // .../d/<id>/edit
+  if (byPath) return byPath[1];
+  var leading = String(s).match(/^([a-zA-Z0-9_-]{20,})/);  // "<id>/edit?gid=..."
+  if (leading) return leading[1];
+  return String(s).trim();
+}
+
+
+/** Pulls a gid (tab id) out of a pasted URL, or null if none. */
+function extractGid_(s) {
+  var m = String(s).match(/[#&?]gid=(\d+)/);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+
+/** Comma-separated list of tab names, for error messages. */
+function listTabs_(ss) {
+  return ss.getSheets().map(function (sh) { return '"' + sh.getName() + '"'; }).join(', ');
 }
 
 
