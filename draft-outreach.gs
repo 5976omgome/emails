@@ -249,9 +249,10 @@ function matchesAny_(text, keywords) {
  * Returns { emails: [...], changed: bool }.
  */
 function parseEmails_(raw) {
-  // Split only on explicit separators first (NOT spaces), so a single
-  // spaced-out email survives.
-  var chunks = String(raw || '').split(/[,;\n\r]+/);
+  // Normalize newlines to commas first, then split only on commas and
+  // semicolons (NOT spaces) so a single spaced-out email survives.
+  var text = String(raw || '').replace(/[\r\n]+/g, ',');
+  var chunks = text.split(/[,;]+/);
   var out = [];
   var seen = {};
   var changed = false;
@@ -295,7 +296,7 @@ function parseEmails_(raw) {
 function normalize_(s) {
   return String(s)
     .replace(/^mailto:/i, '')
-    .replace(/[\/\\]+$/g, '')
+    .replace(/[\\/]+$/, '')
     .toLowerCase()
     .trim();
 }
